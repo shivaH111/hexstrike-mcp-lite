@@ -1,0 +1,60 @@
+\
+#!/usr/bin/env bash
+set -euo pipefail
+
+BASE="$HOME/.local/share/hexstrike-ai"
+PYTHON="$BASE/.venv/bin/python"
+SERVER="$BASE/hexstrike_server.py"
+MCP_LITE="$BASE/hexstrike_mcp_lite.py"
+URL="http://127.0.0.1:8890"
+LOGDIR="$BASE/logs"
+
+mkdir -p "$LOGDIR"
+
+pause_on_error() {
+    printf '\n'
+    read -r -p "Premi Invio per chiudere..." || true
+}
+
+if [[ ! -x "$PYTHON" ]]; then
+    echo "ERRORE: virtualenv HexStrike non trovato: $PYTHON"
+    pause_on_error
+    exit 1
+fi
+
+if [[ ! -f "$SERVER" ]]; then
+    echo "ERRORE: server HexStrike non trovato: $SERVER"
+    pause_on_error
+    exit 1
+fi
+
+if [[ ! -f "$MCP_LITE" ]]; then
+    echo "ERRORE: MCP Lite non trovato: $MCP_LITE"
+    pause_on_error
+    exit 1
+fi
+
+if ! curl -fsS --max-time 2 "$URL/health" >/dev/null 2>&1; then
+    echo "Avvio HexStrike Server sulla porta 8890..."
+    nohup "$PYTHON" "$SERVER" --port 8890 \
+        >>"$LOGDIR/server-lite.log" 2>&1 </dev/null &
+
+    for _ in {1..20}; do
+        curl -fsS --max-time 2 "$URL/health" >/dev/null 2>&1 && break
+        sleep 1
+    done
+fi
+
+if ! curl -fsS --max-time 2 "$URL/health" >/dev/null 2>&1; then
+    echo "ERRORE: HexStrike Server non si è avviato."
+    echo "Log: $LOGDIR/server-lite.log"
+    pause_on_error
+    exit 1
+fi
+
+echo "HexStrike Server attivo su $URL"
+echo "Avvio HexStrike MCP Lite..."
+echo "Mantieni aperto questo terminale durante l'uso MCP."
+echo
+
+exec "$PYTHON" "$MCP_LITE" --server "$URL"
